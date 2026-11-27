@@ -28,10 +28,10 @@ sub normalize_path {
     my $path = shift;
 
     $path =~ s|/+|/|g;
-    $path =~ s|/$||;
+    $path =~ s|/\z||;
     $path = '/' if !$path;
     $path = "/$path" if $path !~ m|^/|;
-    return undef if $path !~ m|^[[:alnum:]\.\-\_\/]+$|;
+    return undef if $path !~ m|^[[:alnum:]\.\-\_\/]+\z|;
 
     return $path;
 }
