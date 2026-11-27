@@ -276,7 +276,10 @@ __PACKAGE__->register_method({
     method => 'PUT',
     protected => 1,
     description => "Unlock a user's TFA authentication.",
-    permissions => { check => ['admin'] },
+    permissions => {
+        description => "Only 'root\@pam' may unlock TFA for 'root\@pam'.",
+        check => ['admin'],
+    },
     parameters => {
         additionalProperties => 0,
         properties => {
@@ -287,7 +290,11 @@ __PACKAGE__->register_method({
     code => sub {
         my ($param) = @_;
 
+        my $rpcenv = PMG::RESTEnvironment->get();
+        my $authuser = $rpcenv->get_user();
+
         my $userid = extract_param($param, "userid");
+        raise_perm_exc() if $userid =~ /^root\@(?:pam|pmg)\z/ && $authuser ne 'root@pam';
 
         my $user_was_locked = PMG::TFAConfig::lock_config(sub {
             my $tfa_cfg = PMG::TFAConfig->new();
