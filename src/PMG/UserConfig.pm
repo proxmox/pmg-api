@@ -120,18 +120,21 @@ my $schema = {
         firstname => {
             description => "First name.",
             type => 'string',
+            pattern => '[^:\r\n]*',
             maxLength => 64,
             optional => 1,
         },
         lastname => {
             description => "Last name.",
             type => 'string',
+            pattern => '[^:\r\n]*',
             maxLength => 64,
             optional => 1,
         },
         keys => {
             description => "Keys for two factor auth (yubico).",
             type => 'string',
+            pattern => '[^:\r\n]*',
             maxLength => 128,
             optional => 1,
         },

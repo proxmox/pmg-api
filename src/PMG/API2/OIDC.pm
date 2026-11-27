@@ -210,10 +210,32 @@ __PACKAGE__->register_method({
                         $entry->{email} = $email;
                     }
                     if (defined(my $given_name = $info->{'given_name'})) {
-                        $entry->{firstname} = $given_name;
+                        if (
+                            !ref($given_name)
+                            && length($given_name) <= 64
+                            && $given_name =~ /^[^:\r\n]*\z/
+                        ) {
+                            $entry->{firstname} = $given_name;
+                        } else {
+                            syslog(
+                                'warn',
+                                "openid given_name claim for user '$username' is invalid, ignoring",
+                            );
+                        }
                     }
                     if (defined(my $family_name = $info->{'family_name'})) {
-                        $entry->{lastname} = $family_name;
+                        if (
+                            !ref($family_name)
+                            && length($family_name) <= 64
+                            && $family_name =~ /^[^:\r\n]*\z/
+                        ) {
+                            $entry->{lastname} = $family_name;
+                        } else {
+                            syslog(
+                                'warn',
+                                "openid family_name claim for user '$username' is invalid, ignoring",
+                            );
+                        }
                     }
 
                     # NOTE: 'autocreate-role' is deprecated and has less priority than the more
