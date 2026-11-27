@@ -125,11 +125,6 @@ my sub create_or_verify_ticket : prototype($$$$$$) {
         }
     }
 
-    if (defined($path)) {
-        # verify only
-        return { username => $username };
-    }
-
     if ($tfa_challenge && $pw_or_ticket) {
         if ($tfa_challenge_is_ticket) {
             (undef, undef, $tfa_challenge) =
@@ -172,6 +167,12 @@ my sub create_or_verify_ticket : prototype($$$$$$) {
         });
 
         $tfa_challenge = undef;
+    }
+
+    if (defined($path)) {
+        die "missing 2nd factor\n" if $tfa_challenge;
+        # verify only
+        return { username => $username };
     }
 
     my $ticket_data;
