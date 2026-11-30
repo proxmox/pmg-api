@@ -1,3 +1,19 @@
+pmg-api (9.1.9) trixie; urgency=medium
+
+  * api: network: restrict the allowed characters for ovs_options.
+
+  * api: ticket: require the second factor for path verification.
+
+  * oidc: reject colons and line breaks in user names and keys, and skip
+    invalid name claims on user auto-creation, to prevent injecting entries
+    into user.conf.
+
+  * api: users: only allow root@pam to unlock its own TFA.
+
+  * acl: reject paths with a trailing newline.
+
+ -- Proxmox Support Team <support@proxmox.com>  Mon, 30 Nov 2026 18:55:20 +0100
+
 pmg-api (9.1.8) trixie; urgency=medium
 
   * api: apt: add endpoints for the APT history, listing the past APT
