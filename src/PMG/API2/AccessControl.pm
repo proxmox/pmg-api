@@ -84,6 +84,9 @@ __PACKAGE__->register_method({
 my sub create_or_verify_ticket : prototype($$$$$$) {
     my ($rpcenv, $username, $pw_or_ticket, $path, $otp, $tfa_challenge) = @_;
 
+    die "TFA response should be in 'password', not 'otp' when 'tfa-challenge' is set\n"
+        if defined($otp) && defined($tfa_challenge);
+
     my $ticketuser;
     my $aad;
 
@@ -103,82 +106,35 @@ my sub create_or_verify_ticket : prototype($$$$$$) {
 
     my $role = PMG::AccessControl::check_user_enabled($rpcenv->{usercfg}, $username);
 
-    my $tfa_challenge_is_ticket = 1;
-
-    if (!$tfa_challenge) {
-        $tfa_challenge_is_ticket = 0;
-        ($ticketuser, undef, $tfa_challenge) = PMG::Ticket::verify_ticket($pw_or_ticket, undef, 1);
-        die "No ticket\n" if $tfa_challenge;
-
-        if ($ticketuser && ($ticketuser eq 'root@pam' || $ticketuser eq $username)) {
-            # valid ticket. Note: root@pam can create tickets for other users
-        } elsif (
-            $path && PMG::Ticket::verify_vnc_ticket($pw_or_ticket, $username, $path, undef, 1)
-        ) {
-            # FIXME: MAJOR VERSION: Drop this check, require always using 'vncticket' endpoint
-            # valid old-style vnc ticket without port - for tickets with port, use the 'vncticket'
-            # endpoint
-        } else {
-            ($username, $tfa_challenge) =
-                PMG::AccessControl::authenticate_user($username, $pw_or_ticket, 0);
-            $pw_or_ticket = $otp;
-        }
+    if (!defined($tfa_challenge)) {
+        $ticketuser = PMG::Ticket::verify_ticket($pw_or_ticket, undef, 1);
     }
 
-    if ($tfa_challenge && $pw_or_ticket) {
-        if ($tfa_challenge_is_ticket) {
-            (undef, undef, $tfa_challenge) =
-                PMG::Ticket::verify_ticket($tfa_challenge, $username, 0);
-        }
-        PMG::TFAConfig::lock_config(sub {
-            my $tfa_cfg = PMG::TFAConfig->new();
-
-            my $origin = undef;
-            if (!$tfa_cfg->has_webauthn_origin()) {
-                my $rpcenv = PMG::RESTEnvironment->get();
-                $origin = 'https://' . $rpcenv->get_request_host(1);
-            }
-            my $result = $tfa_cfg->authentication_verify2(
-                $username, $tfa_challenge, $pw_or_ticket, $origin,
-            );
-
-            if (!$result) {
-                # Sanity check, should be unreachable.
-                die "2nd factor failed\n";
-            }
-
-            if ($result->{'needs-saving'}) {
-                $tfa_cfg->write();
-            }
-
-            if ($result->{'totp-limit-reached'}) {
-                # FIXME: Notify/Send-mail to the user (or admin/root if none configured)
-                die "failed 2nd factor: TOTP limit reached, locked\n";
-            }
-            if ($result->{'tfa-limit-reached'}) {
-                # FIXME: Notify/Send-mail to the user (or admin/root if none configured)
-                die "failed 2nd factor: TFA limit reached, user locked out\n";
-            }
-            if (!$result->{'result'}) {
-                # "Regular" failure.
-                die "failed 2nd factor\n";
-            }
-            # Otherwise TFA succeeded.
-        });
-
-        $tfa_challenge = undef;
+    my $tfa_info;
+    if (
+        defined($ticketuser)
+        && ($ticketuser eq 'root@pam' || $ticketuser eq $username)
+    ) {
+        # valid ticket. Note: root@pam can create tickets for other users
+    } elsif ($path && PMG::Ticket::verify_vnc_ticket($pw_or_ticket, $username, $path, undef, 1)) {
+        # FIXME: MAJOR VERSION: Drop this check, require always using 'vncticket' endpoint
+        # valid old-style vnc ticket without port - for tickets with port, use the 'vncticket'
+        # endpoint
+    } else {
+        ($username, $tfa_info) =
+            PMG::AccessControl::authenticate_user($username, $pw_or_ticket, $otp, $tfa_challenge);
     }
 
     if (defined($path)) {
-        die "missing 2nd factor\n" if $tfa_challenge;
+        die "missing 2nd factor\n" if defined($tfa_info);
         # verify only
         return { username => $username };
     }
 
     my $ticket_data;
     my %extra;
-    if ($tfa_challenge) {
-        $ticket_data = '!tfa!' . $tfa_challenge;
+    if ($tfa_info) {
+        $ticket_data = '!tfa!' . $tfa_info;
         $aad = $username;
         $extra{NeedTFA} = 1;
     } else {

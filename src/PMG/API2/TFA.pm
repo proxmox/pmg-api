@@ -135,7 +135,7 @@ my sub check_permission_password : prototype($$$$) {
         raise_param_exc({ 'password' => 'password is required to modify TFA data' })
             if !defined($password);
 
-        PMG::AccessControl::authenticate_user($userid, $password, 1);
+        PMG::AccessControl::authenticate_user_first_factor($userid, $password);
     }
 
     return wantarray ? ($userid, $realm) : $userid;

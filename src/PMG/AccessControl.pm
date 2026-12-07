@@ -36,12 +36,73 @@ sub normalize_path {
     return $path;
 }
 
-# password should be utf8 encoded
-# Note: some plugins delay/sleep if auth fails
-#
-# returns ($username, $tfa_challenge)
-sub authenticate_user : prototype($$$) {
-    my ($username, $password, $skip_tfa) = @_;
+# returns $tfa_challenge, undef if no further authentication needed
+sub authenticate_2nd : prototype($$$) {
+    my ($username, $tfa_response, $tfa_challenge) = @_;
+
+    my $tfa = PMG::TFAConfig->new();
+
+    my $origin;
+    if (!$tfa->has_webauthn_origin()) {
+        my $rpcenv = PMG::RESTEnvironment->get();
+        $origin = 'https://' . $rpcenv->get_request_host(1);
+    }
+
+    my $lock_conf_and_verify = sub {
+        my ($username, $tfa_challenge, $tfa_response) = @_;
+
+        my $result;
+        PMG::TFAConfig::lock_config(sub {
+            my $tfa = PMG::TFAConfig->new();
+
+            $result = $tfa->authentication_verify2(
+                $username, $tfa_challenge, $tfa_response, $origin,
+            );
+            if (!$result) {
+                # Sanity check, should be unreachable.
+                die "2nd factor failed\n";
+            }
+
+            if ($result->{'needs-saving'}) {
+                $tfa->write();
+            }
+
+            if ($result->{'totp-limit-reached'}) {
+                # FIXME: Notify/Send-mail to the user (or admin/root if none configured)
+                die "failed 2nd factor: TOTP limit reached, locked\n";
+            }
+            if ($result->{'tfa-limit-reached'}) {
+                # FIXME: Notify/Send-mail to the user (or admin/root if none configured)
+                die "failed 2nd factor: TFA limit reached, user locked out\n";
+            }
+            if (!$result->{'result'}) {
+                # "Regular" failure.
+                die "failed 2nd factor\n";
+            }
+        });
+    };
+
+    if (defined($tfa_challenge)) {
+        (undef, undef, $tfa_challenge) = PMG::Ticket::verify_ticket($tfa_challenge, $username, 0);
+        $lock_conf_and_verify->($username, $tfa_challenge, $tfa_response);
+        $tfa_challenge = undef;
+    } else {
+        $tfa_challenge = $tfa->authentication_challenge($username, $origin);
+        if (defined($tfa_response)) {
+            if (defined($tfa_challenge)) {
+                $lock_conf_and_verify->($username, $tfa_challenge, $tfa_response);
+            } else {
+                die "no such challenge\n";
+            }
+        }
+    }
+
+    return $tfa_challenge;
+}
+
+# authenticate the first factor (password of the user)
+sub authenticate_user_first_factor : prototype($$) {
+    my ($username, $password) = @_;
 
     die "no username specified\n" if !$username;
 
@@ -61,7 +122,7 @@ sub authenticate_user : prototype($$$) {
 
         if (my $ldapinfo = $ldap->account_info($ruid, $password)) {
             my $pmail = $ldapinfo->{pmail};
-            return ($pmail . '@quarantine', undef);
+            return $pmail . '@quarantine';
         }
         die "ldap login failed\n";
     } else {
@@ -75,19 +136,35 @@ sub authenticate_user : prototype($$$) {
         }
     }
 
-    return ($username, undef) if $skip_tfa;
+    return $username;
+}
 
-    my $tfa = PMG::TFAConfig->new();
+# password should be utf8 encoded
+# Note: some plugins delay/sleep if auth fails
+#
+# returns ($username, $tfa_challenge)
+sub authenticate_user : prototype($$$$) {
+    my ($username, $password, $otp, $tfa_challenge) = @_;
 
-    my $origin = undef;
-    if (!$tfa->has_webauthn_origin()) {
-        my $rpcenv = PMG::RESTEnvironment->get();
-        $origin = 'https://' . $rpcenv->get_request_host(1);
+    die "no username specified\n" if !$username;
+
+    my ($ruid, $realm);
+
+    ($username, $ruid, $realm) = PMG::Utils::verify_username($username);
+
+    if (defined($tfa_challenge)) {
+        # This is the 2nd factor, use the password for the OTP response.
+        my $tfa_challenge = authenticate_2nd($username, $password, $tfa_challenge);
+        return wantarray ? ($username, $tfa_challenge) : $username;
     }
 
-    my $tfa_challenge = $tfa->authentication_challenge($username, $origin);
+    $username = authenticate_user_first_factor($username, $password);
+    return wantarray ? ($username, undef) : $username if $realm eq 'quarantine';
 
-    return ($username, $tfa_challenge);
+    # This is the first factor with an optional immediate 2nd factor for TOTP:
+    $tfa_challenge = authenticate_2nd($username, $otp, undef);
+
+    return wantarray ? ($username, $tfa_challenge) : $username;
 }
 
 sub set_user_password {
