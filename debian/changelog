@@ -1,3 +1,9 @@
+pmg-api (9.1.11) trixie; urgency=medium
+
+  * auth: PAM: do not allow passwordless accounts.
+
+ -- Proxmox Support Team <support@proxmox.com>  Thu, 17 Dec 2026 15:54:02 +0100
+
 pmg-api (9.1.10) trixie; urgency=medium
 
   * access control: align authentication flow with PVE
